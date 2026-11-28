@@ -283,7 +283,21 @@ Código compartido relevante:
 
 ---
 
-## 6. Cumplimiento del enunciado (desarrollado)
+## 6. Cumplimiento del enunciado (todos los pasos clave)
+
+Checklist alineado al enunciado del curso:
+
+| # | Paso del enunciado | ¿Cubierto? | Evidencia principal |
+|---|--------------------|------------|---------------------|
+| 1 | División en servicios independientes | Sí | `services/*`, Swagger, Deployments |
+| 2 | Contenerización con Docker | Sí | Dockerfiles + imágenes `ecommerce/*` |
+| 3 | Orquestación con Kubernetes | Sí | kind, Services, HPA, self-healing |
+| 4 | Comunicación entre microservicios | Sí | REST + RabbitMQ + grafo Kiali |
+| 5 | Monitorización y observabilidad | Sí | Istio/Kiali, Prometheus, Grafana, Jaeger (+ overlay Azure) |
+| 6 | Automatización CI/CD | Sí | GitHub Actions run #3 Success |
+| 7 | Diseño escalable y resiliente | Sí | Réplicas, HPA, probes, retries, PDB |
+| 8 | AuthN / AuthZ / cifrado | Sí | JWT gateway, Secrets, TLS Ingress (+ sidecars Istio) |
+| 9 | Chaos Engineering | Sí | `CHAOS_FAIL_RATE`, script chaos, kill pod / self-healing |
 
 ### 6.1 División en servicios independientes
 
@@ -309,7 +323,29 @@ Las imágenes se etiquetan como `ecommerce/<servicio>:latest`, se listan en Dock
 
 ![Imágenes Docker de los cinco microservicios](docs/capturas/02-docker-images-desktop.png)
 
-Referencia: [`services/api-gateway/Dockerfile`](services/api-gateway/Dockerfile) (el patrón se repite en los demás servicios).
+Cada microservicio tiene su propio `Dockerfile` multi-stage (código + dependencias + healthcheck + comando de arranque). Ejemplo real de [`services/api-gateway/Dockerfile`](services/api-gateway/Dockerfile):
+
+```dockerfile
+FROM python:3.12-slim AS builder
+WORKDIR /build
+COPY shared/requirements.txt /build/shared/requirements.txt
+RUN pip install --no-cache-dir --prefix=/install -r /build/shared/requirements.txt
+
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app
+COPY --from=builder /install /usr/local
+COPY shared /app/shared
+COPY services/api-gateway /app/services/api-gateway
+WORKDIR /app/services/api-gateway
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+El mismo patrón se repite en `catalog-service`, `inventory-service`, `orders-service` y `payments-service` (solo cambian carpeta y puerto).
 
 ### 6.3 Orquestación con Kubernetes
 
@@ -326,11 +362,18 @@ Se usa **kind** (Kubernetes IN Docker): un cluster real de Kubernetes que corre 
 
 ![Services: punto de balanceo interno](docs/capturas/03-k8s-services.png)
 
-#### Balanceador de carga y bases de datos (punto que suele preguntar el profesor)
+#### Balanceador de carga y bases de datos (importante para la defensa oral)
 
-- Los microservicios de negocio son **stateless** a nivel de pod: se pueden poner varias réplicas detrás del Service sin que “la sesión” viva en un solo contenedor. Ahí el balanceo es natural.
-- **PostgreSQL, Redis y RabbitMQ guardan estado.** Si se colocaran varias instancias “iguales” detrás de un balanceador ingenuo, una escritura podría ir al nodo A y la lectura al B → inconsistencias.
-- Por eso en este proyecto el balanceo se aplica a **gateway / catalog / inventory / orders / payments**, y las bases/colas quedan como **instancia compartida** (un Deployment de 1 réplica cada uno, alcanzado por un Service estable). Es una decisión de diseño consciente, no un olvido.
+El enunciado pide balanceo de carga en la orquestación. En este diseño:
+
+| Capa | ¿Se balancea con varias réplicas? | Motivo |
+|------|-----------------------------------|--------|
+| `api-gateway`, `catalog`, `inventory`, `orders`, `payments` | **Sí** (Service K8s + 2+ pods) | Son **stateless**: cualquier réplica puede atender la request |
+| `postgres`, `redis`, `rabbitmq` | **No** como si fueran APIs clonadas | Tienen **estado**: si un LB reparte escrituras/lecturas entre nodos “iguales” sin replicación coordinada, aparecen inconsistencias |
+
+En resumen para el profesor: *“Balanceamos los microservicios; las bases y la cola quedan centralizadas (una instancia estable detrás de su Service) precisamente para no romper consistencia.”*
+
+Evidencia: varias réplicas en [`03-k8s-pods-istio-2of2.png`](docs/capturas/03-k8s-pods-istio-2of2.png) y Services en [`03-k8s-services.png`](docs/capturas/03-k8s-services.png); infra en 1 réplica en los manifests de [`k8s/base/infra.yaml`](k8s/base/infra.yaml).
 
 ### 6.4 Comunicación entre microservicios
 
@@ -381,15 +424,16 @@ Sobre el aviso **Missing Sidecar** en postgres, redis, rabbitmq o componentes de
 El pipeline en GitHub Actions automatiza:
 
 1. **Integración continua:** instalar dependencias y correr `pytest`.  
-2. **Construcción:** build de cada imagen Docker.  
-3. **Publicación:** push a GitHub Container Registry (GHCR) en pushes a la rama principal (el nombre de imagen se fuerza a **minúsculas**, requisito de GHCR).  
-4. **Entrega / verificación:** job de smoke con kind en CI; deploy a AKS manual (`workflow_dispatch`) cuando hay secretos Azure configurados.
+2. **Construcción:** build de cada imagen Docker (Buildx + caché).  
+3. **Publicación:** push a GitHub Container Registry (GHCR); el owner se normaliza a **minúsculas** (requisito de GHCR).  
+4. **Entrega / verificación:** job `deploy-kind-smoke` levanta kind, carga imágenes y comprueba el rollout del gateway; deploy a AKS opcional con `workflow_dispatch`.
 
-Archivo: [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml).
+Archivo: [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml).  
+Runs en: pestaña **Actions** → workflow **CI/CD**.
 
-Runs: pestaña **Actions** del repo → workflow **CI/CD**.
+![Lista de runs CI/CD — run #3 Success](docs/capturas/06-cicd-success-list.png)
 
-Así se evita el ciclo manual “probar en mi máquina → construir a mano → subir imágenes → aplicar YAML” en cada cambio.
+![Detalle run #3: test, build-and-push (5 servicios) y kind-smoke en verde](docs/capturas/06-cicd-run3-all-green.png)
 
 ### 6.7 Diseño escalable y resiliente
 
@@ -402,42 +446,88 @@ Así se evita el ciclo manual “probar en mi máquina → construir a mano → 
 
 > Si el HPA muestra `cpu: <unknown>`, suele faltar metrics-server en el cluster. Aun así el HPA está definido (min/max réplicas) y las réplicas fijas ya demuestran capacidad de escala horizontal.
 
-**Resiliencia**
+**Resiliencia (disponibilidad ante fallos)**
 
 - Varias réplicas + PodDisruptionBudget.  
 - Probes `liveness` / `readiness`.  
-- Retries con backoff y circuit breaker en llamadas HTTP internas.  
+- Retries con backoff y circuit breaker en llamadas HTTP internas (`shared/resilience.py`).  
 - Idempotencia en reserve/payment para no duplicar efectos ante reintentos.  
-- Self-healing del Deployment al eliminar pods.  
-- Chaos controlado: fallos/delay en payments y experimentos documentados.
+- Self-healing del Deployment al eliminar pods.
 
 ![Self-healing: pods de orders recreados](docs/capturas/07-self-healing-orders.png)
 
-Chaos (inyección de fallos en pagos):
+### 6.8 Autenticación, autorización y cifrado
+
+Requisito del enunciado: proteger comunicaciones con clientes y entre componentes.
+
+| Mecanismo | Implementación |
+|-----------|----------------|
+| Autenticación (cliente) | `POST /auth/login` emite **JWT** (HS256) |
+| Autorización (borde) | Rutas de negocio del gateway exigen `Authorization: Bearer …` |
+| Secretos | Secret K8s `ecommerce-secrets` (JWT, DB, RabbitMQ) |
+| Cifrado cliente ↔ cluster | **TLS** en Ingress (`gateway-tls`, generado por `kind-up`) |
+| Tráfico en el mesh | Sidecars **Istio/Envoy** en los microservicios de negocio (base para mTLS del mesh) |
+| Config local | `.env.example` sin secretos; `.env` no versionado |
+
+Evidencia práctica: Swagger con candados en rutas protegidas ([`01-swagger-gateway.png`](docs/capturas/01-swagger-gateway.png)) y pods `2/2` con proxy Istio.
+
+> Alcance del curso: auth fuerte en el **borde** (JWT + TLS). Los servicios internos confían en la red del cluster/mesh. En producción se activaría mTLS estricto Istio y rotación de secretos (cert-manager, etc.).
+
+### 6.9 Chaos Engineering
+
+Se inyectan fallos **a propósito** para comprobar resistencia y recuperación (ingeniería del caos):
+
+| Experimento | Cómo | Qué se espera | Evidencia |
+|-------------|------|---------------|-----------|
+| Kill de pods | `kubectl -n ecommerce delete pod -l app=orders-service` | Kubernetes crea pods nuevos (self-healing) | [`07-self-healing-orders.png`](docs/capturas/07-self-healing-orders.png) |
+| Fallo de pagos | `POST /payments/chaos` con `fail_rate` / `delay_ms` | Parte de órdenes en `failed`, resto `paid`; stock liberable | Script + API (ver abajo) |
+| Script guiado | [`chaos/run-chaos-demo.ps1`](chaos/run-chaos-demo.ps1) | Misma demo en un solo flujo | Código en repo |
+| Chaos Mesh (opcional) | YAML en [`chaos/`](chaos/) | Latencia de red, CPU stress, pod-kill programado | [`chaos/RUNBOOK.md`](chaos/RUNBOOK.md) |
+
+#### Cómo reproducir el chaos de pagos (y sacar captura)
+
+Con el gateway expuesto (`port-forward` a `:8000`):
 
 ```powershell
-# Con gateway expuesto en :8000 y token JWT
-# POST /payments/chaos  body: {"fail_rate":0.5,"delay_ms":500}
-.\chaos\run-chaos-demo.ps1
+# 1) Login
+$login = Invoke-RestMethod http://localhost:8000/auth/login -Method Post `
+  -ContentType application/json -Body '{"username":"chaos","password":"demo"}'
+$h = @{ Authorization = "Bearer $($login.access_token)" }
+
+# 2) Activar ~50% de fallos + delay
+Invoke-RestMethod http://localhost:8000/payments/chaos -Method Post -Headers $h `
+  -ContentType application/json -Body '{"fail_rate":0.5,"delay_ms":500}'
+
+# 3) Crear varias órdenes (o .\scripts\demo-flow.ps1 varias veces)
+# 4) Consultar GET /orders/{id} — ver status paid vs failed
+
+# 5) Reset
+Invoke-RestMethod http://localhost:8000/payments/chaos -Method Post -Headers $h `
+  -ContentType application/json -Body '{"fail_rate":0,"delay_ms":0}'
 ```
 
-Runbook: [chaos/RUNBOOK.md](chaos/RUNBOOK.md). Manifests opcionales Chaos Mesh: carpeta [`chaos/`](chaos/).
+También: `.\chaos\run-chaos-demo.ps1`.
 
 ---
 
-## 7. Seguridad
+## 7. ¿Falta implementar o capturar algo?
 
-| Mecanismo | Detalle |
-|-----------|---------|
-| Autenticación | JWT HS256 emitido por el gateway |
-| Autorización de borde | Rutas de negocio requieren `Authorization: Bearer …` |
-| Secretos | Secret `ecommerce-secrets` (JWT, URL de DB, RabbitMQ, etc.) |
-| Cifrado en tránsito (borde) | Ingress TLS con certificado generado en `kind-up` |
-| Configuración local | `.env.example` sin secretos reales; `.env` no se versiona |
+**Para el enunciado: no.** Los nueve pasos están implementados y documentados (sección 6 + capturas).
 
-En un entorno de producción se rotarían secretos, se usaría un emisor de certificados (p. ej. cert-manager) y se reforzaría mTLS entre servicios (Istio lo habilita en perfiles más estrictos). Para el alcance del curso, el borde JWT + TLS + Secrets cubre el requisito de autenticación, autorización y cifrado de comunicaciones con el cliente.
+| Tema | Estado |
+|------|--------|
+| Servicios, Docker, K8s, comunicación, observabilidad, CI/CD, escala/resiliencia, auth, chaos | Cubierto |
+| Capturas CI/CD (run #3 Success) | En `docs/capturas/06-*` |
+| Dockerfile (texto + imágenes Docker) | En §6.2 |
+| Balanceo vs bases de datos | Explicado en §6.3 |
+| Chaos (kill pod + API `/payments/chaos`) | En §6.9 + self-healing |
+
+**Plus opcionales** (no bloquean la entrega): captura de pantalla del chaos de pagos (`fail_rate` + orden `failed`); demo AKS/Azure Monitor en vivo; PeerAuthentication mTLS estricto en Istio.
+
+**Frase útil en la defensa:** ver §6.3 (*balanceamos microservicios; no clonamos la base detrás de un LB ingenuo*).
 
 ---
+
 
 ## 8. Tests
 
@@ -454,7 +544,7 @@ Los mismos tests se ejecutan en el job `test` del workflow de CI.
 
 ---
 
-## 9. Despliegue opcional en Azure (AKS)
+## 9. Despliegue opcional en Azure (AKS / Azure Monitor)
 
 El overlay [`k8s/overlays/aks`](k8s/overlays/aks) adapta imágenes a GHCR y deja placeholders para Application Insights / Azure Monitor.
 
@@ -477,9 +567,19 @@ az group delete -n <resource-group> --yes --no-wait
 
 ## 10. Capturas y evidencias
 
-Todas las imágenes incrustadas en este README están en [`docs/capturas/`](docs/capturas/). Catálogo breve: [`docs/capturas/README.md`](docs/capturas/README.md).
+Todas las imágenes del README están en [`docs/capturas/`](docs/capturas/). Índice: [`docs/capturas/README.md`](docs/capturas/README.md).
 
-No usar en material oficial la captura `05-grafana-vacio.png` (es la pantalla “New dashboard” sin paneles; se archivó solo como referencia de un error común).
+| Prefijo | Punto del enunciado |
+|---------|---------------------|
+| `01-*` | Servicios / API |
+| `02-*` | Docker |
+| `03-*` | Kubernetes |
+| `04-*` | Comunicación / flujo |
+| `05-*` | Observabilidad (Istio, Prometheus, Grafana, Jaeger) |
+| `06-*` | CI/CD |
+| `07-*` | Escalado / resiliencia / self-healing |
+
+No usar en material oficial: `05-grafana-vacio.png`, `06-cicd-run2-partial.png` (fallos intermedios ya superados).
 
 ---
 
@@ -500,4 +600,4 @@ No usar en material oficial la captura `05-grafana-vacio.png` (es la pantalla �
 
 ## Resumen
 
-Este proyecto implementa un e-commerce mínimo como **sistema de microservicios tolerante a fallas**: servicios independientes en Docker, orquestados por Kubernetes, comunicados por REST y RabbitMQ, observados con Istio/Prometheus/Grafana/Jaeger, desplegables por CI/CD, con balanceo en la capa de aplicación, estado centralizado en bases/colas, y mecanismos explícitos de recuperación y chaos para validar el diseño.
+El proyecto cubre **todos** los pasos clave del enunciado: microservicios independientes en Docker, orquestados con Kubernetes (despliegue, escala, balanceo, recuperación), comunicación REST + mensajería, observabilidad con Istio/Prometheus/Grafana/Jaeger, CI/CD en GitHub Actions, diseño escalable/resiliente, autenticación JWT + TLS, e ingeniería del caos para probar la recuperación. Es un e-commerce mínimo pensado para demostrar computación tolerante a fallas de forma mantenible y evolutiva.
