@@ -1,0 +1,19 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: cpu-stress-inventory
+  namespace: ecommerce
+spec:
+  mode: one
+  selector:
+    namespaces:
+      - ecommerce
+    labelSelectors:
+      app: inventory-service
+  stressors:
+    cpu:
+      workers: 2
+      load: 80
+  duration: "45s"
+  scheduler:
+    cron: "@every 10m"

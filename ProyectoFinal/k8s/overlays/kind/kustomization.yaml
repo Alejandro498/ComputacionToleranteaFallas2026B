@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ecommerce/api-gateway
+    newName: ecommerce/api-gateway
+    newTag: latest
+  - name: ecommerce/catalog-service
+    newName: ecommerce/catalog-service
+    newTag: latest
+  - name: ecommerce/inventory-service
+    newName: ecommerce/inventory-service
+    newTag: latest
+  - name: ecommerce/orders-service
+    newName: ecommerce/orders-service
+    newTag: latest
+  - name: ecommerce/payments-service
+    newName: ecommerce/payments-service
+    newTag: latest
+patches:
+  - path: kind-patches.yaml

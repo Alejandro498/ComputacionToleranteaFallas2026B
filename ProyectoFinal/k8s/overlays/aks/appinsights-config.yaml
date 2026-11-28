@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: azure-monitor
+  namespace: ecommerce
+data:
+  # Set via CI/CD or kubectl create secret/config after provisioning App Insights
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+  APPLICATIONINSIGHTS_ROLE_NAME: "ecommerce-ft"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: azure-monitor-secret
+  namespace: ecommerce
+type: Opaque
+stringData:
+  # Replace with real connection string before deploy-aks
+  APPLICATIONINSIGHTS_CONNECTION_STRING: "InstrumentationKey=00000000-0000-0000-0000-000000000000"

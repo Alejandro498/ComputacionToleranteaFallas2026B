@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ecommerce-config
+  namespace: ecommerce
+data:
+  CATALOG_URL: "http://catalog-service:8001"
+  INVENTORY_URL: "http://inventory-service:8002"
+  ORDERS_URL: "http://orders-service:8003"
+  PAYMENTS_URL: "http://payments-service:8004"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+  OTEL_ENABLED: "true"
+  CHAOS_FAIL_RATE: "0.0"
+  PAYMENT_DELAY_MS: "0"
+  RATE_LIMIT_PER_MINUTE: "120"

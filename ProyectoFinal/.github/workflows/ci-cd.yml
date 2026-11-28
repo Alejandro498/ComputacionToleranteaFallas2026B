@@ -1,0 +1,136 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "ProyectoFinal/**"
+      - ".github/workflows/ci-cd.yml"
+  pull_request:
+    paths:
+      - "ProyectoFinal/**"
+  workflow_dispatch:
+    inputs:
+      deploy_aks:
+        description: "Deploy to AKS after build"
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ${{ github.repository_owner }}/ecommerce
+
+defaults:
+  run:
+    working-directory: ProyectoFinal
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r shared/requirements.txt
+      - name: Run unit tests
+        run: pytest -q tests
+        env:
+          JWT_SECRET: test-secret
+
+  build-and-push:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service:
+          - api-gateway
+          - catalog-service
+          - inventory-service
+          - orders-service
+          - payments-service
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set image metadata
+        id: meta
+        run: |
+          TAG="${GITHUB_SHA::8}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "image=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+      - name: Build and push
+        working-directory: ProyectoFinal
+        run: |
+          docker build \
+            -t "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}" \
+            -t "${{ steps.meta.outputs.image }}:latest" \
+            -f "services/${{ matrix.service }}/Dockerfile" .
+          docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+          docker push "${{ steps.meta.outputs.image }}:latest"
+
+  deploy-kind-smoke:
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.10.0
+        with:
+          cluster_name: ecommerce-ft
+          config: ProyectoFinal/k8s/overlays/kind/kind-config.yaml
+      - name: Build & load images
+        working-directory: ProyectoFinal
+        run: |
+          for svc in api-gateway catalog-service inventory-service orders-service payments-service; do
+            docker build -t "ecommerce/${svc}:latest" -f "services/${svc}/Dockerfile" .
+            kind load docker-image "ecommerce/${svc}:latest" --name ecommerce-ft
+          done
+      - name: Deploy
+        working-directory: ProyectoFinal
+        run: |
+          kubectl create namespace ecommerce --dry-run=client -o yaml | kubectl apply -f -
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout /tmp/tls.key -out /tmp/tls.crt -subj "/CN=ecommerce.local"
+          kubectl create secret tls gateway-tls --cert=/tmp/tls.crt --key=/tmp/tls.key -n ecommerce \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -k k8s/overlays/kind
+          kubectl -n ecommerce rollout status deployment/api-gateway --timeout=240s
+          kubectl -n ecommerce get pods
+
+  deploy-aks:
+    needs: build-and-push
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_aks == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Set AKS context
+        uses: azure/aks-set-context@v4
+        with:
+          resource-group: ${{ secrets.AKS_RESOURCE_GROUP }}
+          cluster-name: ${{ secrets.AKS_CLUSTER_NAME }}
+      - name: Deploy overlay
+        working-directory: ProyectoFinal
+        run: |
+          OWNER="${{ github.repository_owner }}"
+          TAG="${GITHUB_SHA::8}"
+          sed -i "s|ghcr.io/OWNER|ghcr.io/${OWNER}|g" k8s/overlays/aks/kustomization.yaml
+          sed -i "s|newTag: latest|newTag: ${TAG}|g" k8s/overlays/aks/kustomization.yaml
+          kubectl apply -k k8s/overlays/aks
+          kubectl -n ecommerce rollout status deployment/api-gateway --timeout=300s

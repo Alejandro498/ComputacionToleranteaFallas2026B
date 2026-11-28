@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - appinsights-config.yaml
+patches:
+  - path: aks-patches.yaml
+images:
+  - name: ecommerce/api-gateway
+    newName: ghcr.io/OWNER/ecommerce-api-gateway
+    newTag: latest
+  - name: ecommerce/catalog-service
+    newName: ghcr.io/OWNER/ecommerce-catalog-service
+    newTag: latest
+  - name: ecommerce/inventory-service
+    newName: ghcr.io/OWNER/ecommerce-inventory-service
+    newTag: latest
+  - name: ecommerce/orders-service
+    newName: ghcr.io/OWNER/ecommerce-orders-service
+    newTag: latest
+  - name: ecommerce/payments-service
+    newName: ghcr.io/OWNER/ecommerce-payments-service
+    newTag: latest

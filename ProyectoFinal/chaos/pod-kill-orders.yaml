@@ -1,0 +1,16 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: kill-orders-pod
+  namespace: ecommerce
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces:
+      - ecommerce
+    labelSelectors:
+      app: orders-service
+  scheduler:
+    cron: "@every 2m"
+  duration: "30s"

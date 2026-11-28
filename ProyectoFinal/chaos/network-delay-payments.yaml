@@ -1,0 +1,20 @@
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: delay-payments
+  namespace: ecommerce
+spec:
+  action: delay
+  mode: all
+  selector:
+    namespaces:
+      - ecommerce
+    labelSelectors:
+      app: payments-service
+  delay:
+    latency: "2s"
+    correlation: "50"
+    jitter: "500ms"
+  duration: "60s"
+  scheduler:
+    cron: "@every 5m"
