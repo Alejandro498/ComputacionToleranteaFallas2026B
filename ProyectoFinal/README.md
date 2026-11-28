@@ -382,10 +382,12 @@ El pipeline en GitHub Actions automatiza:
 
 1. **Integración continua:** instalar dependencias y correr `pytest`.  
 2. **Construcción:** build de cada imagen Docker.  
-3. **Publicación:** push a GitHub Container Registry (GHCR) en pushes a la rama principal.  
+3. **Publicación:** push a GitHub Container Registry (GHCR) en pushes a la rama principal (el nombre de imagen se fuerza a **minúsculas**, requisito de GHCR).  
 4. **Entrega / verificación:** job de smoke con kind en CI; deploy a AKS manual (`workflow_dispatch`) cuando hay secretos Azure configurados.
 
 Archivo: [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml).
+
+Runs: pestaña **Actions** del repo → workflow **CI/CD**.
 
 Así se evita el ciclo manual “probar en mi máquina → construir a mano → subir imágenes → aplicar YAML” en cada cambio.
 

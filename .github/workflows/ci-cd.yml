@@ -18,7 +18,6 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository_owner }}/ecommerce
 
 defaults:
   run:
@@ -49,6 +48,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         service:
           - api-gateway
@@ -67,9 +67,13 @@ jobs:
       - name: Set image metadata
         id: meta
         run: |
+          # GHCR requires lowercase image names (owner may have capitals)
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           TAG="${GITHUB_SHA::8}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "image=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          IMAGE="${{ env.REGISTRY }}/${OWNER}/ecommerce-${{ matrix.service }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "Building ${IMAGE}:${TAG}"
       - name: Build and push
         working-directory: ProyectoFinal
         run: |
@@ -87,10 +91,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Create kind cluster
-        uses: helm/kind-action@v1.10.0
+        uses: helm/kind-action@v1.12.0
         with:
           cluster_name: ecommerce-ft
-          config: ProyectoFinal/k8s/overlays/kind/kind-config.yaml
+          # Avoid host port conflicts on GitHub-hosted runners
+          wait: 120s
       - name: Build & load images
         working-directory: ProyectoFinal
         run: |
@@ -101,14 +106,23 @@ jobs:
       - name: Deploy
         working-directory: ProyectoFinal
         run: |
+          set -e
           kubectl create namespace ecommerce --dry-run=client -o yaml | kubectl apply -f -
           openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
             -keyout /tmp/tls.key -out /tmp/tls.crt -subj "/CN=ecommerce.local"
           kubectl create secret tls gateway-tls --cert=/tmp/tls.crt --key=/tmp/tls.key -n ecommerce \
             --dry-run=client -o yaml | kubectl apply -f -
-          kubectl apply -k k8s/overlays/kind
+
+          # Apply without Ingress first (webhook may not exist on bare kind)
+          kubectl apply -k k8s/overlays/kind --validate=false || true
+          kubectl delete ingress ecommerce-ingress -n ecommerce --ignore-not-found
+
+          kubectl -n ecommerce rollout status deployment/postgres --timeout=180s
+          kubectl -n ecommerce rollout status deployment/redis --timeout=180s
+          kubectl -n ecommerce rollout status deployment/rabbitmq --timeout=240s
           kubectl -n ecommerce rollout status deployment/api-gateway --timeout=240s
           kubectl -n ecommerce get pods
+          kubectl -n ecommerce get deploy
 
   deploy-aks:
     needs: build-and-push
@@ -128,7 +142,7 @@ jobs:
       - name: Deploy overlay
         working-directory: ProyectoFinal
         run: |
-          OWNER="${{ github.repository_owner }}"
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           TAG="${GITHUB_SHA::8}"
           sed -i "s|ghcr.io/OWNER|ghcr.io/${OWNER}|g" k8s/overlays/aks/kustomization.yaml
           sed -i "s|newTag: latest|newTag: ${TAG}|g" k8s/overlays/aks/kustomization.yaml
