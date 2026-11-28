@@ -139,7 +139,7 @@ La ruta principal del proyecto (la que demuestra orquestación, balanceo, self-h
 ### 3.1 Levantar cluster + aplicación
 
 ```powershell
-cd C:\Users\brizi\Desktop\ComputacionToleranteaFallas2026B\ProyectoFinal
+cd ProyectoFinal
 .\scripts\kind-up.ps1
 ```
 
@@ -224,7 +224,7 @@ Eso elimina el cluster local y libera recursos de Docker. Las imágenes `ecommer
 
 ## 4. Alternativa: Docker Compose (sin Kubernetes)
 
-Sirve para validar el flujo de negocio **sin** orquestador. **No** demuestra HPA, self-healing de pods ni Services de K8s; por eso la demostración completa del enunciado se hace con kind.
+Sirve para validar el flujo de negocio **sin** orquestador. **No** demuestra HPA, self-healing de pods ni Services de K8s; para eso se usa kind.
 
 ```powershell
 cd ProyectoFinal
@@ -283,7 +283,7 @@ Código compartido relevante:
 
 ---
 
-## 6. Cumplimiento del enunciado
+## 6. Arquitectura y capacidades
 
 ### 6.1 División en servicios independientes
 
@@ -337,8 +337,8 @@ El mismo patrón se repite en `catalog-service`, `inventory-service`, `orders-se
 
 Se usa **kind** (Kubernetes IN Docker): un cluster real de Kubernetes que corre sobre Docker Desktop. Eso permite demostrar los mismos conceptos que en un cluster de nube, sin costo de AKS.
 
-| Capacidad del enunciado | Cómo se implementa aquí |
-|-------------------------|-------------------------|
+| Capacidad | Cómo se implementa |
+|-----------|--------------------|
 | Despliegue | `kubectl apply -k k8s/overlays/kind` → Deployments |
 | Escalado | Réplicas fijas ≥ 2 + **HPA** en orders e inventory |
 | Balanceo de carga | **Service** ClusterIP: Kubernetes reparte el tráfico entre pods listos |
@@ -348,16 +348,16 @@ Se usa **kind** (Kubernetes IN Docker): un cluster real de Kubernetes que corre 
 
 ![Services: punto de balanceo interno](docs/capturas/03-k8s-services.png)
 
-#### Balanceador de carga y bases de datos (importante para la defensa oral)
+#### Balanceador de carga y bases de datos
 
-El enunciado pide balanceo de carga en la orquestación. En este diseño:
+El balanceo de carga se aplica en la capa de orquestación sobre los microservicios. En este diseño:
 
 | Capa | ¿Se balancea con varias réplicas? | Motivo |
 |------|-----------------------------------|--------|
 | `api-gateway`, `catalog`, `inventory`, `orders`, `payments` | **Sí** (Service K8s + 2+ pods) | Son **stateless**: cualquier réplica puede atender la request |
 | `postgres`, `redis`, `rabbitmq` | **No** como si fueran APIs clonadas | Tienen **estado**: si un LB reparte escrituras/lecturas entre nodos “iguales” sin replicación coordinada, aparecen inconsistencias |
 
-En resumen para el profesor: *“Balanceamos los microservicios; las bases y la cola quedan centralizadas (una instancia estable detrás de su Service) precisamente para no romper consistencia.”*
+En resumen: se balancean los microservicios; las bases de datos y la cola quedan centralizadas (una instancia estable detrás de su Service) para no romper consistencia.
 
 Evidencia: varias réplicas en [`03-k8s-pods-istio-2of2.png`](docs/capturas/03-k8s-pods-istio-2of2.png) y Services en [`03-k8s-services.png`](docs/capturas/03-k8s-services.png); infra en 1 réplica en los manifests de [`k8s/base/infra.yaml`](k8s/base/infra.yaml).
 
@@ -378,7 +378,7 @@ Evidencia: varias réplicas en [`03-k8s-pods-istio-2of2.png`](docs/capturas/03-k
 
 ### 6.5 Monitorización y observabilidad
 
-El enunciado menciona herramientas como **Istio** o **Azure Monitor**. Aquí se cubre de forma práctica:
+La observabilidad se cubre con un stack local equivalente a lo que se usaría en cloud (**Istio** / **Azure Monitor**):
 
 | Capacidad | Herramienta | Qué se observa |
 |-----------|-------------|----------------|
@@ -444,7 +444,7 @@ Runs en: pestaña **Actions** → workflow **CI/CD**.
 
 ### 6.8 Autenticación, autorización y cifrado
 
-Requisito del enunciado: proteger comunicaciones con clientes y entre componentes.
+Se protegen las comunicaciones con clientes y, en la medida del alcance del proyecto, entre componentes.
 
 | Mecanismo | Implementación |
 |-----------|----------------|
@@ -457,7 +457,7 @@ Requisito del enunciado: proteger comunicaciones con clientes y entre componente
 
 Evidencia práctica: Swagger con candados en rutas protegidas ([`01-swagger-gateway.png`](docs/capturas/01-swagger-gateway.png)) y pods `2/2` con proxy Istio.
 
-> Alcance del curso: auth fuerte en el **borde** (JWT + TLS). Los servicios internos confían en la red del cluster/mesh. En producción se activaría mTLS estricto Istio y rotación de secretos (cert-manager, etc.).
+> Alcance actual: auth fuerte en el **borde** (JWT + TLS). Los servicios internos confían en la red del cluster/mesh. En producción se activaría mTLS estricto Istio y rotación de secretos (cert-manager, etc.).
 
 ### 6.9 Chaos Engineering
 
@@ -470,7 +470,7 @@ Se inyectan fallos **a propósito** para comprobar resistencia y recuperación (
 | Script guiado | [`chaos/run-chaos-demo.ps1`](chaos/run-chaos-demo.ps1) | Misma demo en un solo flujo | Código en repo |
 | Chaos Mesh (opcional) | YAML en [`chaos/`](chaos/) | Latencia de red, CPU stress, pod-kill programado | [`chaos/RUNBOOK.md`](chaos/RUNBOOK.md) |
 
-#### Cómo reproducir el chaos de pagos (y sacar captura)
+#### Cómo reproducir el chaos de pagos
 
 Con el gateway expuesto (`port-forward` a `:8000`):
 
@@ -536,8 +536,8 @@ az group delete -n <resource-group> --yes --no-wait
 
 Todas las imágenes del README están en [`docs/capturas/`](docs/capturas/). Índice: [`docs/capturas/README.md`](docs/capturas/README.md).
 
-| Prefijo | Punto del enunciado |
-|---------|---------------------|
+| Prefijo | Tema |
+|---------|------|
 | `01-*` | Servicios / API |
 | `02-*` | Docker |
 | `03-*` | Kubernetes |
@@ -546,7 +546,7 @@ Todas las imágenes del README están en [`docs/capturas/`](docs/capturas/). Ín
 | `06-*` | CI/CD |
 | `07-*` | Escalado / resiliencia / self-healing |
 
-No usar en material oficial: `05-grafana-vacio.png`, `06-cicd-run2-partial.png` (fallos intermedios ya superados).
+Imágenes de referencia obsoletas (no enlazadas en este README): `05-grafana-vacio.png`, `06-cicd-run2-partial.png`.
 
 ---
 
