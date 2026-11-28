@@ -283,21 +283,7 @@ Código compartido relevante:
 
 ---
 
-## 6. Cumplimiento del enunciado (todos los pasos clave)
-
-Checklist alineado al enunciado del curso:
-
-| # | Paso del enunciado | ¿Cubierto? | Evidencia principal |
-|---|--------------------|------------|---------------------|
-| 1 | División en servicios independientes | Sí | `services/*`, Swagger, Deployments |
-| 2 | Contenerización con Docker | Sí | Dockerfiles + imágenes `ecommerce/*` |
-| 3 | Orquestación con Kubernetes | Sí | kind, Services, HPA, self-healing |
-| 4 | Comunicación entre microservicios | Sí | REST + RabbitMQ + grafo Kiali |
-| 5 | Monitorización y observabilidad | Sí | Istio/Kiali, Prometheus, Grafana, Jaeger (+ overlay Azure) |
-| 6 | Automatización CI/CD | Sí | GitHub Actions run #3 Success |
-| 7 | Diseño escalable y resiliente | Sí | Réplicas, HPA, probes, retries, PDB |
-| 8 | AuthN / AuthZ / cifrado | Sí | JWT gateway, Secrets, TLS Ingress (+ sidecars Istio) |
-| 9 | Chaos Engineering | Sí | `CHAOS_FAIL_RATE`, script chaos, kill pod / self-healing |
+## 6. Cumplimiento del enunciado
 
 ### 6.1 División en servicios independientes
 
@@ -510,26 +496,7 @@ También: `.\chaos\run-chaos-demo.ps1`.
 
 ---
 
-## 7. ¿Falta implementar o capturar algo?
-
-**Para el enunciado: no.** Los nueve pasos están implementados y documentados (sección 6 + capturas).
-
-| Tema | Estado |
-|------|--------|
-| Servicios, Docker, K8s, comunicación, observabilidad, CI/CD, escala/resiliencia, auth, chaos | Cubierto |
-| Capturas CI/CD (run #3 Success) | En `docs/capturas/06-*` |
-| Dockerfile (texto + imágenes Docker) | En §6.2 |
-| Balanceo vs bases de datos | Explicado en §6.3 |
-| Chaos (kill pod + API `/payments/chaos`) | En §6.9 + self-healing |
-
-**Plus opcionales** (no bloquean la entrega): captura de pantalla del chaos de pagos (`fail_rate` + orden `failed`); demo AKS/Azure Monitor en vivo; PeerAuthentication mTLS estricto en Istio.
-
-**Frase útil en la defensa:** ver §6.3 (*balanceamos microservicios; no clonamos la base detrás de un LB ingenuo*).
-
----
-
-
-## 8. Tests
+## 7. Tests
 
 Pruebas unitarias ligeras sobre piezas críticas compartidas (token JWT, validación de schemas, apertura del circuit breaker):
 
@@ -544,7 +511,7 @@ Los mismos tests se ejecutan en el job `test` del workflow de CI.
 
 ---
 
-## 9. Despliegue opcional en Azure (AKS / Azure Monitor)
+## 8. Despliegue opcional en Azure (AKS / Azure Monitor)
 
 El overlay [`k8s/overlays/aks`](k8s/overlays/aks) adapta imágenes a GHCR y deja placeholders para Application Insights / Azure Monitor.
 
@@ -565,7 +532,7 @@ az group delete -n <resource-group> --yes --no-wait
 
 ---
 
-## 10. Capturas y evidencias
+## 9. Capturas y evidencias
 
 Todas las imágenes del README están en [`docs/capturas/`](docs/capturas/). Índice: [`docs/capturas/README.md`](docs/capturas/README.md).
 
@@ -583,7 +550,7 @@ No usar en material oficial: `05-grafana-vacio.png`, `06-cicd-run2-partial.png` 
 
 ---
 
-## 11. Solución de problemas frecuentes
+## 10. Solución de problemas frecuentes
 
 | Síntoma | Causa habitual | Qué hacer |
 |---------|----------------|-----------|
@@ -598,6 +565,6 @@ No usar en material oficial: `05-grafana-vacio.png`, `06-cicd-run2-partial.png` 
 
 ---
 
-## Resumen
+## Conclusión
 
-El proyecto cubre **todos** los pasos clave del enunciado: microservicios independientes en Docker, orquestados con Kubernetes (despliegue, escala, balanceo, recuperación), comunicación REST + mensajería, observabilidad con Istio/Prometheus/Grafana/Jaeger, CI/CD en GitHub Actions, diseño escalable/resiliente, autenticación JWT + TLS, e ingeniería del caos para probar la recuperación. Es un e-commerce mínimo pensado para demostrar computación tolerante a fallas de forma mantenible y evolutiva.
+Con este proyecto se construyó un e-commerce distribuido que aplica, de extremo a extremo, los principios de la computación tolerante a fallas en microservicios. La división en servicios independientes, su empaquetado en Docker y la orquestación con Kubernetes permiten desplegar, escalar y recuperar la aplicación ante fallos sin depender de un monolito. La comunicación REST y asíncrona (RabbitMQ), junto con Istio y el stack de observabilidad, hacen visible el comportamiento del sistema en producción local; el CI/CD automatiza la verificación continua; y los mecanismos de autenticación, resiliencia e ingeniería del caos validan que el diseño no solo “funciona en el camino feliz”, sino que resiste y se recupera cuando algo falla. El resultado es una base clara, demostrable y evolutiva para seguir ampliando el sistema (por ejemplo hacia AKS y políticas de mesh más estrictas) sin rehacer la arquitectura.
