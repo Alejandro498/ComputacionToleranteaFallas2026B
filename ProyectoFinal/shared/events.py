@@ -47,25 +47,60 @@ class EventBus:
                 time.sleep(delay)
         raise RuntimeError(f"Could not connect to RabbitMQ: {last_error}")
 
-    def _ensure_channel(self) -> pika.adapters.blocking_connection.BlockingChannel:
-        if self._channel is None or self._channel.is_closed:
+    def _reset(self) -> None:
+        try:
+            if self._connection and self._connection.is_open:
+                self._connection.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self._connection = None
+        self._channel = None
+
+    def _ensure_channel(
+        self, force: bool = False
+    ) -> pika.adapters.blocking_connection.BlockingChannel:
+        dead = (
+            force
+            or self._channel is None
+            or self._channel.is_closed
+            or self._connection is None
+            or self._connection.is_closed
+        )
+        if dead:
+            self._reset()
             self.connect()
         assert self._channel is not None
         return self._channel
 
-    def publish(self, routing_key: str, payload: dict[str, Any]) -> None:
-        channel = self._ensure_channel()
+    def publish(self, routing_key: str, payload: dict[str, Any], retries: int = 3) -> None:
         body = json.dumps(payload).encode("utf-8")
-        channel.basic_publish(
-            exchange=self.exchange,
-            routing_key=routing_key,
-            body=body,
-            properties=pika.BasicProperties(
-                content_type="application/json",
-                delivery_mode=2,
-            ),
-        )
-        logger.info("Published %s: %s", routing_key, payload)
+        last_error: Exception | None = None
+        for attempt in range(1, retries + 1):
+            try:
+                channel = self._ensure_channel(force=attempt > 1)
+                channel.basic_publish(
+                    exchange=self.exchange,
+                    routing_key=routing_key,
+                    body=body,
+                    properties=pika.BasicProperties(
+                        content_type="application/json",
+                        delivery_mode=2,
+                    ),
+                )
+                logger.info("Published %s: %s", routing_key, payload)
+                return
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                logger.warning(
+                    "Publish %s failed (%s/%s): %s — reconnecting",
+                    routing_key,
+                    attempt,
+                    retries,
+                    exc,
+                )
+                self._reset()
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"Could not publish {routing_key}: {last_error}")
 
     def declare_queue(self, queue: str, routing_key: str) -> None:
         channel = self._ensure_channel()

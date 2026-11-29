@@ -218,16 +218,27 @@ def create_order(payload: OrderCreate):
     finally:
         db.close()
 
-    event_bus.publish(
-        EventNames.ORDER_CREATED,
-        {
-            "order_id": order_id,
-            "sku": payload.sku,
-            "quantity": payload.quantity,
-            "customer_id": payload.customer_id,
-            "total": total,
-        },
-    )
+    try:
+        event_bus.publish(
+            EventNames.ORDER_CREATED,
+            {
+                "order_id": order_id,
+                "sku": payload.sku,
+                "quantity": payload.quantity,
+                "customer_id": payload.customer_id,
+                "total": total,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        # Order already persisted; surface a clear error so the client can retry/check Pedidos.
+        logger.exception("Order %s saved but event publish failed: %s", order_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Order {order_id} was created (reserved) but the payment event "
+                f"could not be published. Check Pedidos / retry later."
+            ),
+        ) from exc
 
     return OrderOut(
         id=order_id,

@@ -33,7 +33,11 @@ export function Cart() {
       setDone(created);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout falló");
-      setDone(created);
+      if (created.length > 0) {
+        // Algunas líneas sí se crearon: limpia carrito y muestra resultado parcial.
+        clear();
+        setDone(created);
+      }
     } finally {
       setBusy(false);
     }
