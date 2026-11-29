@@ -20,6 +20,13 @@ Aplicación de **tienda / pedidos** diseñada como un sistema distribuido de mic
 | CI/CD | GitHub Actions (test, build, push GHCR, smoke kind, deploy AKS opcional) |
 | Chaos | Scripts `kubectl` + `CHAOS_FAIL_RATE` en payments (+ YAML Chaos Mesh opcionales) |
 
+## Video de demostración
+
+[![Demo del proyecto](https://img.youtube.com/vi/uwwdWZ8siQI/hqdefault.jpg)](https://youtu.be/uwwdWZ8siQI)
+
+Demostración completa del sistema (servicios, Docker, Kubernetes, comunicación, observabilidad, CI/CD, resiliencia, seguridad y chaos):  
+[https://youtu.be/uwwdWZ8siQI](https://youtu.be/uwwdWZ8siQI)
+
 ---
 
 ## 1. Qué problema resuelve y qué hace
