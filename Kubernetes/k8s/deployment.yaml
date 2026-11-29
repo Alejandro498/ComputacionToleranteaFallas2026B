@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-app
+  namespace: nodejs-demo
+  labels:
+    app: node-app
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: node-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: node-app
+    spec:
+      # Reparte pods entre nodos cuando el cluster tiene mas de uno.
+      # En un solo nodo (kind o Docker Desktop) igual se programan.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: node-app
+                topologyKey: kubernetes.io/hostname
+      # En AWS/EKS reparte entre zonas de disponibilidad.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: node-app
+      # Permite correr en un nodo con taint dedicated=web:NoSchedule.
+      # Sin ese taint, el pod se programa en cualquier nodo normal.
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: web
+          effect: NoSchedule
+      containers:
+        - name: node-app
+          image: nodejs-k8s-demo:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: APP_MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: node-app-config
+                  key: app-message
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3

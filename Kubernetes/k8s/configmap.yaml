@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-app-config
+  namespace: nodejs-demo
+data:
+  # Texto de la respuesta. Cambiarlo no exige reconstruir la imagen.
+  app-message: "Hola"

@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: node-app
+  namespace: nodejs-demo
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: node-app
