@@ -21,3 +21,6 @@ images:
   - name: ecommerce/payments-service
     newName: ghcr.io/OWNER/ecommerce-payments-service
     newTag: latest
+  - name: ecommerce/frontend
+    newName: ghcr.io/OWNER/ecommerce-frontend
+    newTag: latest

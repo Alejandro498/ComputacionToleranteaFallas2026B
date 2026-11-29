@@ -49,6 +49,46 @@ class ProductOut(ProductCreate):
     id: int
 
 
+SEED_PRODUCTS = [
+    {
+        "sku": "FARO-LAMP-01",
+        "name": "Lámpara Arco",
+        "price": 89.0,
+        "description": "Luz direccional de escritorio con brazo articulado y base de acero.",
+    },
+    {
+        "sku": "FARO-BAG-02",
+        "name": "Bolsa Norte",
+        "price": 48.0,
+        "description": "Lona encerada, correas reforzadas y bolsillo interno con cierre.",
+    },
+    {
+        "sku": "FARO-MUG-03",
+        "name": "Taza Stone",
+        "price": 22.0,
+        "description": "Cerámica esmaltada mate, 350 ml. Apta para microondas.",
+    },
+    {
+        "sku": "FARO-NOTE-04",
+        "name": "Cuaderno Grid",
+        "price": 18.0,
+        "description": "120 páginas en cuadrícula, tapa rígida y elástico de cierre.",
+    },
+    {
+        "sku": "FARO-BOTTLE-05",
+        "name": "Botella Termo",
+        "price": 36.0,
+        "description": "Acero inoxidable de doble pared. Mantiene frío 24 h / calor 12 h.",
+    },
+    {
+        "sku": "FARO-DESK-06",
+        "name": "Organizador Desk",
+        "price": 54.0,
+        "description": "Bandeja modular de aluminio anodizado para herramientas diarias.",
+    },
+]
+
+
 def init_db() -> None:
     for attempt in range(1, 16):
         try:
@@ -65,9 +105,26 @@ def init_db() -> None:
     raise RuntimeError("Database unavailable")
 
 
+def seed_products() -> None:
+    db: Session = SessionLocal()
+    try:
+        created = 0
+        for item in SEED_PRODUCTS:
+            if db.query(ProductRow).filter_by(sku=item["sku"]).first():
+                continue
+            db.add(ProductRow(**item))
+            created += 1
+        if created:
+            db.commit()
+            logger.info("Seeded %s catalog products", created)
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    seed_products()
     yield
 
 

@@ -8,10 +8,11 @@ Aplicación de **tienda / pedidos** diseñada como un sistema distribuido de mic
 
 | Capa | Tecnología |
 |------|------------|
+| Storefront | React + Vite + TypeScript (`frontend/`, marca **FARO**) |
 | Servicios | Python 3 + FastAPI + Uvicorn |
 | Datos | PostgreSQL (catálogo, órdenes, pagos) + Redis (inventario) |
 | Mensajería | RabbitMQ (eventos `order.*` / `payment.*`) |
-| Contenedores | Docker (una imagen por microservicio) |
+| Contenedores | Docker (una imagen por microservicio + frontend) |
 | Orquestación | Kubernetes vía **kind** (local) + overlay opcional **AKS** |
 | Mesh / UI de tráfico | Istio + Kiali |
 | Observabilidad | OpenTelemetry, Prometheus, Grafana, Jaeger |
@@ -23,29 +24,30 @@ Aplicación de **tienda / pedidos** diseñada como un sistema distribuido de mic
 
 ## 1. Qué problema resuelve y qué hace
 
-Se modela una tienda mínima pero realista: un cliente autentica, consulta o crea productos, hay stock, se crea una orden y el pago ocurre **en segundo plano**. Eso fuerza a usar:
+Se modela una tienda mínima pero usable: hay un **storefront** (FARO) para navegar el catálogo, armar carrito y seguir pedidos; el backend autentica, reserva stock, crea la orden y el pago ocurre **en segundo plano**. Eso fuerza a usar:
 
 - llamadas **REST** cuando se necesita respuesta inmediata (precio, reserva de stock);
 - **mensajería** cuando el pago puede tardar o fallar sin bloquear al cliente;
 - varias réplicas detrás de un balanceador (Service de Kubernetes);
 - telemetría para ver qué pasó cuando algo falla.
 
-### Flujo feliz (demo)
+### Flujo feliz
 
-1. El cliente hace `POST /auth/login` en el **api-gateway** y obtiene un JWT.
-2. Con el token, crea un producto en **catalog** (o reutiliza uno existente).
-3. Carga stock en **inventory**.
-4. Crea una orden en **orders**:
+1. El cliente abre el storefront, mira el catálogo (lectura pública) y añade productos al carrito.
+2. Al confirmar, inicia sesión (`POST /auth/login` en el **api-gateway**) y obtiene un JWT.
+3. Por cada línea del carrito se crea una orden en **orders**:
    - consulta el precio en catalog (REST);
    - reserva unidades en inventory (REST, idempotente);
    - persiste la orden en Postgres con estado `reserved`;
    - publica el evento `order.created` en RabbitMQ.
-5. **payments** consume el evento, registra el cobro (idempotente por `order_id`) y publica `payment.completed` o `payment.failed`.
-6. **orders** consume el resultado y deja la orden en `paid` o `failed` (si falla, intenta liberar stock).
+4. **payments** consume el evento, registra el cobro (idempotente por `order_id`) y publica `payment.completed` o `payment.failed`.
+5. **orders** consume el resultado y deja la orden en `paid` o `failed` (si falla, intenta liberar stock).
+6. La página **Pedidos** del storefront se refresca sola y muestra el estado final.
 
 ```mermaid
 flowchart LR
-  Client --> Gateway
+  Browser --> Frontend
+  Frontend --> Gateway
   Gateway --> Catalog
   Gateway --> Inventory
   Gateway --> Orders
@@ -66,13 +68,14 @@ flowchart LR
 
 | Servicio | Puerto interno | Responsabilidad | Estado / dependencias |
 |----------|----------------|-----------------|------------------------|
-| `api-gateway` | 8000 | Único punto de entrada público: JWT, rate-limit, proxy a los demás | Sin base propia |
-| `catalog-service` | 8001 | Alta y consulta de productos por SKU | PostgreSQL |
-| `inventory-service` | 8002 | Stock, `reserve` / `release` con clave de idempotencia | Redis |
+| `frontend` | 80 | Storefront FARO (SPA); proxy `/api` → gateway | nginx estático |
+| `api-gateway` | 8000 | Entrada API: JWT, CORS, rate-limit, proxy a los demás | Sin base propia |
+| `catalog-service` | 8001 | Alta y consulta de productos por SKU (seed inicial) | PostgreSQL |
+| `inventory-service` | 8002 | Stock, `reserve` / `release` con clave de idempotencia (seed) | Redis |
 | `orders-service` | 8003 | Ciclo de vida de la orden; orquesta catalog + inventory; publica/consume eventos | PostgreSQL + RabbitMQ |
 | `payments-service` | 8004 | Cobro asíncrono; endpoint `/chaos` para fallos inyectados | PostgreSQL + RabbitMQ |
 
-**Login demo:** cualquier `username` no vacío + password `demo`.
+**Login:** cualquier `username` no vacío + password `demo`.
 
 Evidencia del flujo de punta a punta:
 
@@ -82,18 +85,20 @@ Contrato HTTP del gateway (OpenAPI / Swagger):
 
 ![Swagger del API Gateway](docs/capturas/01-swagger-gateway.png)
 
-Endpoints útiles del gateway (todos los de negocio van autenticados salvo login/health):
+Endpoints útiles del gateway:
 
-| Método | Ruta | Descripción |
-|--------|------|-------------|
-| `POST` | `/auth/login` | Emite JWT |
-| `GET` | `/auth/me` | Datos del token |
-| `*` | `/catalog/...` | Proxy a catalog-service |
-| `*` | `/inventory/...` | Proxy a inventory-service |
-| `GET/POST` | `/orders` | Listar / crear órdenes |
-| `GET` | `/orders/{id}` | Detalle de orden |
-| `*` | `/payments/...` | Proxy a payments (incl. `/chaos`) |
-| `GET` | `/health`, `/ready`, `/metrics` | Salud y métricas Prometheus |
+| Método | Ruta | Auth | Descripción |
+|--------|------|------|-------------|
+| `POST` | `/auth/login` | No | Emite JWT |
+| `GET` | `/auth/me` | Sí | Datos del token |
+| `GET` | `/catalog/...` | No | Lectura de catálogo (tienda) |
+| `POST/PUT/DELETE` | `/catalog/...` | Sí | Escritura de catálogo |
+| `GET` | `/inventory/...` | No | Consulta de stock |
+| `POST/PUT/DELETE` | `/inventory/...` | Sí | Reserva / stock |
+| `GET/POST` | `/orders` | Sí | Listar / crear órdenes |
+| `GET` | `/orders/{id}` | Sí | Detalle de orden |
+| `*` | `/payments/...` | Sí | Proxy a payments (incl. `/chaos`) |
+| `GET` | `/health`, `/ready`, `/metrics` | No | Salud y métricas Prometheus |
 
 Detalle de eventos RabbitMQ: [docs/events.md](docs/events.md).
 
@@ -164,17 +169,24 @@ Esto descarga `istioctl` bajo `tools/` (ignorado por git), instala el perfil **d
 
 Tras esto, los pods de negocio suelen verse como **`2/2 Ready`** (contenedor de la app + `istio-proxy`).
 
-### 3.3 Probar el flujo de negocio
+### 3.3 Abrir la tienda (storefront)
 
-Deja el port-forward abierto en una terminal:
+El puerto **8080** del host ya lo usa el Ingress de kind. Para port-forward usa otro (p. ej. **3000**):
+
+```powershell
+kubectl -n ecommerce port-forward svc/frontend 3000:80
+```
+
+Abre http://127.0.0.1:3000 — catálogo, carrito, login y pedidos.
+
+Por Ingress (con `127.0.0.1 ecommerce.local` en el archivo hosts): https://ecommerce.local:8443
+
+### 3.4 Probar el flujo por API (opcional)
+
+Deja el port-forward del gateway en otra terminal:
 
 ```powershell
 kubectl -n ecommerce port-forward svc/api-gateway 8000:8000
-```
-
-En otra:
-
-```powershell
 .\scripts\demo-flow.ps1
 ```
 
@@ -182,7 +194,16 @@ El script es **reentrante**: si el producto `SKU-DEMO-1` ya existe, continúa; c
 
 También puedes explorar la API en http://localhost:8000/docs (botón *Authorize* con el Bearer token del login).
 
-### 3.4 Abrir herramientas de observabilidad
+Para desarrollo del frontend sin imagen Docker:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Vite proxya `/api` → `http://127.0.0.1:8000` (necesitas el gateway arriba).
+### 3.5 Abrir herramientas de observabilidad
 
 Cada UI necesita su propio `port-forward` (una terminal por servicio, o varias pestañas):
 
@@ -195,7 +216,7 @@ Cada UI necesita su propio `port-forward` (una terminal por servicio, o varias p
 
 Antes de mirar Kiali/Grafana, conviene generar tráfico con `demo-flow.ps1` para que el grafo y las series no salgan vacías.
 
-### 3.5 Comandos útiles de operación
+### 3.6 Comandos útiles de operación
 
 ```powershell
 kubectl -n ecommerce get pods
@@ -212,7 +233,7 @@ kubectl -n ecommerce delete pod -l app=orders-service
 kubectl -n ecommerce get pods -l app=orders-service
 ```
 
-### 3.6 Apagar el entorno
+### 3.7 Apagar el entorno
 
 ```powershell
 kind delete cluster --name ecommerce-ft
@@ -233,7 +254,7 @@ docker compose up --build -d
 .\scripts\demo-flow.ps1
 ```
 
-UIs en Compose (puertos publicados en el host): gateway `8000`, Jaeger `16686`, Prometheus `9090`, Grafana `3000`, RabbitMQ management `15672`.
+UIs en Compose (puertos publicados en el host): **storefront `8080`**, gateway `8000`, Jaeger `16686`, Prometheus `9090`, Grafana `3000`, RabbitMQ management `15672`.
 
 Apagado:
 
@@ -252,6 +273,7 @@ ProyectoFinal/
   README.md                 # Este documento
   docker-compose.yml        # Smoke multi-servicio sin K8s
   .env.example              # Variables de ejemplo (sin secretos reales)
+  frontend/                 # Storefront React (FARO)
   services/
     api-gateway/            # Entrada + auth + proxy
     catalog-service/

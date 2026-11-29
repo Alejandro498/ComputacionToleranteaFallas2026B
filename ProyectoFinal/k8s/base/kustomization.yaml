@@ -11,5 +11,6 @@ resources:
   - orders-service.yaml
   - payments-service.yaml
   - api-gateway.yaml
+  - frontend.yaml
   - ingress.yaml
   - observability.yaml

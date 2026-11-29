@@ -18,4 +18,9 @@ foreach ($svc in $services) {
   kind load docker-image $image --name ecommerce-ft
 }
 
+Write-Host "Building ecommerce/frontend:latest ..."
+docker build -t ecommerce/frontend:latest frontend
+Write-Host "Loading ecommerce/frontend:latest into kind ..."
+kind load docker-image ecommerce/frontend:latest --name ecommerce-ft
+
 Write-Host "All images loaded."

@@ -73,6 +73,7 @@ kubectl -n ecommerce rollout status deployment/inventory-service --timeout=180s
 kubectl -n ecommerce rollout status deployment/payments-service --timeout=180s
 kubectl -n ecommerce rollout status deployment/orders-service --timeout=180s
 kubectl -n ecommerce rollout status deployment/api-gateway --timeout=180s
+kubectl -n ecommerce rollout status deployment/frontend --timeout=180s
 
 # Ingress webhook may not be ready on first apply; retry once.
 Write-Host "==> Ensuring Ingress is applied..."
@@ -83,7 +84,10 @@ Write-Host @"
 
 Done.
 Add to hosts file: 127.0.0.1 ecommerce.local
-Gateway via Ingress: https://ecommerce.local:8443  (or http://localhost:8080)
-Port-forward gateway: kubectl -n ecommerce port-forward svc/api-gateway 8000:8000
-Then run: .\scripts\demo-flow.ps1
+Storefront (Ingress): https://ecommerce.local:8443  (hosts: 127.0.0.1 ecommerce.local)
+API via Ingress: https://ecommerce.local:8443/api/...
+# Nota: host 8080 ya lo usa el Ingress de kind — no hagas port-forward a 8080
+Port-forward UI: kubectl -n ecommerce port-forward svc/frontend 3000:80
+Port-forward API: kubectl -n ecommerce port-forward svc/api-gateway 8000:8000
+Then open http://127.0.0.1:3000 or run: .\scripts\demo-flow.ps1
 "@

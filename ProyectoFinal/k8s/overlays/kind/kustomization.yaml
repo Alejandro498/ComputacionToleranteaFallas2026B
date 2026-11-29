@@ -18,5 +18,8 @@ images:
   - name: ecommerce/payments-service
     newName: ecommerce/payments-service
     newTag: latest
+  - name: ecommerce/frontend
+    newName: ecommerce/frontend
+    newTag: latest
 patches:
   - path: kind-patches.yaml

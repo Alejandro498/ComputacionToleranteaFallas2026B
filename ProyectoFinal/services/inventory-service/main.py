@@ -46,6 +46,16 @@ def get_redis() -> redis.Redis:
     return redis_client
 
 
+SEED_STOCK = {
+    "FARO-LAMP-01": 40,
+    "FARO-BAG-02": 55,
+    "FARO-MUG-03": 80,
+    "FARO-NOTE-04": 120,
+    "FARO-BOTTLE-05": 60,
+    "FARO-DESK-06": 35,
+}
+
+
 def wait_for_redis() -> None:
     client = get_redis()
     for attempt in range(1, 16):
@@ -59,9 +69,22 @@ def wait_for_redis() -> None:
     raise RuntimeError("Redis unavailable")
 
 
+def seed_stock() -> None:
+    client = get_redis()
+    created = 0
+    for sku, qty in SEED_STOCK.items():
+        key = f"stock:{sku}"
+        if client.get(key) is None:
+            client.set(key, qty)
+            created += 1
+    if created:
+        logger.info("Seeded stock for %s SKUs", created)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     wait_for_redis()
+    seed_stock()
     yield
 
 

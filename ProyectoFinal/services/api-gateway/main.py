@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
 from pydantic import BaseModel
@@ -27,6 +28,14 @@ INVENTORY_URL = os.getenv("INVENTORY_URL", "http://localhost:8002")
 ORDERS_URL = os.getenv("ORDERS_URL", "http://localhost:8003")
 PAYMENTS_URL = os.getenv("PAYMENTS_URL", "http://localhost:8004")
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "120"))
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080",
+    ).split(",")
+    if o.strip()
+]
 
 _rate_buckets: dict[str, list[float]] = defaultdict(list)
 REQUEST_COUNT = Counter(
@@ -52,6 +61,13 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="API Gateway", version="1.0.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS if CORS_ORIGINS != ["*"] else ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 setup_otel("api-gateway", app)
 
 
@@ -128,15 +144,25 @@ def me(user=Depends(require_auth)):
     return {"username": user.get("sub"), "roles": user.get("roles", [])}
 
 
-# Catalog routes
-@app.api_route("/catalog/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
-async def catalog_proxy(path: str, request: Request, _user=Depends(require_auth)):
+# Catalog: lectura pública (tienda), escritura autenticada
+@app.api_route("/catalog/{path:path}", methods=["GET"])
+async def catalog_read(path: str, request: Request):
     return await proxy(request.method, CATALOG_URL, f"/{path}", request, "catalog")
 
 
-# Inventory routes
-@app.api_route("/inventory/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
-async def inventory_proxy(path: str, request: Request, _user=Depends(require_auth)):
+@app.api_route("/catalog/{path:path}", methods=["POST", "PUT", "DELETE"])
+async def catalog_write(path: str, request: Request, _user=Depends(require_auth)):
+    return await proxy(request.method, CATALOG_URL, f"/{path}", request, "catalog")
+
+
+# Inventory: consulta de stock pública; mutaciones autenticadas
+@app.api_route("/inventory/{path:path}", methods=["GET"])
+async def inventory_read(path: str, request: Request):
+    return await proxy(request.method, INVENTORY_URL, f"/{path}", request, "inventory")
+
+
+@app.api_route("/inventory/{path:path}", methods=["POST", "PUT", "DELETE"])
+async def inventory_write(path: str, request: Request, _user=Depends(require_auth)):
     return await proxy(request.method, INVENTORY_URL, f"/{path}", request, "inventory")
 
 
